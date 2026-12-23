@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kesselheim">
+<meta name="theme-color" content="#1b1410">
+<title>Kesselheim</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<canvas id="welt" aria-label="Deine Stadt"></canvas>
+<header id="kopf"></header>
+<div id="modus" hidden></div>
+<div id="hand"></div>
+<div id="rechts"></div>
+<section id="blatt" aria-live="off"><div id="blattkopf"></div><div id="inhalt"></div></section>
+<button id="hebel" data-a="leiste" aria-label="Leiste zeigen"></button>
+<nav id="leiste"></nav>
+<div id="fenster" hidden></div>
+<div id="meldungen" role="status"></div>
+<script src="daten.js"></script>
+<script src="logik.js"></script>
+<script src="bild.js"></script>
+<script src="menue.js"></script>
+</body>
+</html>
