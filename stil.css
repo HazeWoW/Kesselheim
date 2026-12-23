@@ -114,3 +114,18 @@ p.txt{color:var(--t2);font-size:15px;margin:4px 0}
 @media (min-width:900px){#blatt{left:auto;right:12px;margin:0;width:440px;height:calc(100vh - 210px);max-height:none}}
 @media (max-height:480px){#blatt{height:calc(100vh - 100px)}#kopf .kzeile{display:none}#hand,#rechts{flex-direction:row}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* Werkbank und Spiele (1.0.1) */
+.rund em.gold{background:#7d5a1c}.ware.volld{color:#ffe3a6;background:linear-gradient(180deg,#8a4a22,#3b1f10);box-shadow:0 0 10px rgba(255,150,50,.5),0 0 0 1px var(--mh)}
+.bild.schatten{filter:grayscale(1) brightness(.45) contrast(1.2)}
+.knopf.gross{min-height:62px;font-size:18px;flex:1;touch-action:manipulation}
+.mano{width:min(74vw,290px);margin:0 auto 8px;filter:drop-shadow(0 5px 10px #000)}
+.mano.treffer{animation:glueh 1s ease-out 2}.mano.daneben{animation:ruettel .4s}
+@keyframes glueh{50%{filter:drop-shadow(0 0 26px #ffb84d)}}@keyframes ruettel{20%{transform:translateX(-7px)}40%{transform:translateX(7px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+.haufen{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;padding:11px;margin:10px 0;border-radius:12px;background:radial-gradient(circle,#4a3828,#1b140f);box-shadow:inset 0 3px 10px #000,0 0 0 2px var(--md)}
+.stueck{display:flex;flex-direction:column;align-items:center;justify-content:center;height:84px;border-radius:12px;font-size:16px}.stueck svg{width:42px;height:42px}
+.stueck.zu{background:linear-gradient(150deg,#6a5642,#33271c);box-shadow:inset 0 1px 0 #a08560,0 3px 6px #000}.stueck.zu svg{width:52px;height:52px;transform:rotate(var(--d));filter:grayscale(.55) brightness(.8)}.stueck.zu:active{transform:scale(.94)}
+.stueck.auf{background:#17110d;box-shadow:inset 0 0 0 2px var(--m);color:var(--mh)}.stueck.plan.auf{box-shadow:inset 0 0 0 2px #8cc4dc,0 0 18px rgba(110,190,230,.5)}.stueck.blass{opacity:.38}
+.pfeld{display:flex;margin:10px -6px;align-items:stretch}.pseite{display:flex;flex-direction:column;width:26px;flex:none;padding:5px 0}.pseite i{flex:1;display:grid;place-items:center}.pseite svg{width:26px;height:26px}
+.pz{flex:1;display:grid;padding:5px;border-radius:9px;background:#0f0b08;box-shadow:0 0 0 3px var(--m),inset 0 2px 8px #000}
+.pz button{aspect-ratio:1;padding:0;background:linear-gradient(135deg,#3a3029,#211a15);box-shadow:inset 0 0 0 1px #100b08;overflow:hidden}.pz button.an{background:linear-gradient(135deg,#5a3a20,#2e1c10)}.pz svg{width:100%;height:100%}
+.dreht{animation:dreht 2s linear infinite}@keyframes dreht{to{transform:rotate(360deg)}}

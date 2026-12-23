@@ -4,7 +4,7 @@
    HIER ANPASSEN: Das sind nur die Standardwerte.
    Im Spiel änderst du alles unter „Verwaltung“ – das hat immer Vorrang.
    ===================================================================== */
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 
 const STANDARD = {
   tempo: 1, baudauer: 1, kosten: 1, lernen: 1, verschleiss: 1,
@@ -15,7 +15,10 @@ const STANDARD = {
   hauptMin: 8, hauptMax: 10, nebenMax: 6,
   muedeAb: 8, muedeProStunde: 6, nachtAbzug: 15,
   handelStunden: 2, versetzen: 20, abriss: 30,
-  leisteZu: 8, bilder: 30
+  leisteZu: 8, bilder: 30,
+  kesselBonus: 25, kesselMinuten: 10, kesselPause: 20,
+  fundStunden: 3, fundMax: 3, fundMenge: 1, planChance: 60,
+  puzzleTag: 5, puzzleLohn: 1
 };
 
 /* Beschreibung der Felder in der Verwaltung: Schlüssel, Name, min, max, Schritt, Einheit */
@@ -49,6 +52,17 @@ const FELDER = [
     ['handLaden', 'Ein Handgriff lädt in', 5, 600, 5, 's'],
     ['handMenge', 'Menge je Handgriff', 1, 50, 1, ''],
     ['handLeer', 'Menge, wenn erschöpft', 0.1, 5, 0.1, '']
+  ]],
+  ['Werkbank', [
+    ['kesselBonus', 'Stadtkessel: mehr Leistung', 0, 200, 5, '%'],
+    ['kesselMinuten', 'Stadtkessel: Dauer', 1, 120, 1, 'min'],
+    ['kesselPause', 'Stadtkessel: Pause danach', 0, 600, 5, 'min'],
+    ['fundStunden', 'Neuer Schrotthaufen alle', 0.25, 48, 0.25, 'h'],
+    ['fundMax', 'Schrotthaufen gleichzeitig', 0, 10, 1, ''],
+    ['fundMenge', 'Material im Schrotthaufen', 0.1, 20, 0.1, '×'],
+    ['planChance', 'Haufen mit Bauplanstück', 0, 100, 5, '%'],
+    ['puzzleTag', 'Rohrpuzzle mit Belohnung am Tag', 0, 100, 1, ''],
+    ['puzzleLohn', 'Belohnung im Rohrpuzzle', 0.1, 20, 0.1, '×']
   ]],
   ['Sonstiges', [
     ['roboterMax', 'Dampfroboter höchstens', 0, 10, 1, ''],
@@ -105,8 +119,21 @@ const GEB = {
   tueftlerstube: { name: 'Tüftlerstube', beruf: 'tueftler', text: 'Hier wird geforscht.', dauer: 3, kosten: { holz: 60, schrott: 40, wasser: 10 } },
   schmiede: { name: 'Schmiede', beruf: 'schmied', dampf: 1, text: 'Aus Schrott und Kohle wird Eisen.', dauer: 4, kosten: { holz: 60, schrott: 60, kohle: 20, wasser: 20 } },
   werkstatt: { name: 'Werkstatt', beruf: 'mechaniker', dampf: 1, forschung: 'feinmechanik', text: 'Aus Eisen werden Zahnräder und Rohre.', dauer: 6, kosten: { holz: 70, eisen: 40, kohle: 20 } },
-  kesselhaus: { name: 'Kesselhaus', beruf: 'heizer', forschung: 'dampfkraft', einmal: 1, text: 'Macht aus Kohle und Wasser Dampf für Roboter und Maschinen.', dauer: 12, kosten: { eisen: 60, rohr: 20, zahnrad: 10, kohle: 40 } }
+  kesselhaus: { name: 'Kesselhaus', beruf: 'heizer', forschung: 'dampfkraft', einmal: 1, text: 'Macht aus Kohle und Wasser Dampf für Roboter und Maschinen.', dauer: 12, kosten: { eisen: 60, rohr: 20, zahnrad: 10, kohle: 40 } },
+  altkessel: { name: 'Alter Stadtkessel', sonder: 1, text: 'Ein Erbstück. Mit dem richtigen Druck treibt er die ganze Stadt an.', kosten: {} },
+  denkmal: { name: 'Denkmal', sonder: 1, text: 'Eine alte Erfindung aus deinem Sammelbuch.', kosten: {} }
 };
+/* Sammelbuch: Name, nötige Bauplanstücke, Wirkung */
+const ERFINDUNGEN = [
+  { id: 'nachtigall', name: 'Mechanische Nachtigall', teile: 3, text: 'Bewohner erholen sich 5 % schneller.' },
+  { id: 'orgel', name: 'Dampforgel', teile: 3, text: 'Bewohner lernen 5 % schneller.' },
+  { id: 'maulwurf', name: 'Eiserner Maulwurf', teile: 4, text: 'Schrottsammler bringen 5 % mehr.' },
+  { id: 'glocke', name: 'Taucherglocke', teile: 4, text: 'Wasserwerker fördern 10 % mehr.' },
+  { id: 'regler', name: 'Fliehkraftregler', teile: 5, text: 'Alles verschleißt 5 % langsamer.' },
+  { id: 'himmel', name: 'Himmelsuhr', teile: 5, text: 'Tüftler forschen 5 % schneller.' },
+  { id: 'kutsche', name: 'Dampfkutsche', teile: 6, text: 'Neue Bewohner kommen 5 % früher.' },
+  { id: 'blitz', name: 'Blitzfänger', teile: 6, text: 'Alle arbeiten 3 % schneller.' }
+];
 const MAXSTUFE = 5;
 
 const STRASSEN = {

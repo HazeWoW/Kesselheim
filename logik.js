@@ -27,8 +27,49 @@ function neuesSpiel() {
   p.haupt = 'sammler'; p.hauptStd = 8; p.neben = [{ j: 'holz', std: 3 }];
   p.schicht = st >= 6 && st < 14 ? 'frueh' : st >= 14 && st < 22 ? 'spaet' : 'nacht';
   notiz(p.name + ' zieht in eine schiefe Hütte. Kesselheim ist gegründet.');
+  ergaenze();
   WEGE.clear();
 }
+/* Neues aus späteren Versionen in alte Spielstände einbauen */
+function ergaenze() {
+  if (!S.kessel) S.kessel = { rest: 0, pause: 0 };
+  if (!S.fund) { S.fund = []; S.fundIn = CFG.fundStunden; S.ohnePlan = 0; neuerFund(); neuerFund(); }
+  if (!S.buch) S.buch = { teile: {}, fertig: [] };
+  if (!S.puz) S.puz = { stufe: 1, d: '', heute: 0 };
+  if (!S.geb.some(b => b.typ === 'altkessel')) {
+    const h = haeuser()[0] || { x: 9, y: 9 }, l = [];
+    for (let y = 0; y < GITTER; y++) for (let x = 0; x < GITTER; x++) if (!bauFrei(x, y)) l.push([Math.hypot(x - h.x + 2, y - h.y) + (x === h.x && y > h.y ? 9 : 0), x, y]);
+    l.sort((a, b) => a[0] - b[0]); if (l.length) S.geb.push({ id: S.nr++, typ: 'altkessel', x: l[0][1], y: l[0][2], stufe: 1, z: 100 });
+  }
+}
+const erf = id => S.buch && S.buch.fertig.includes(id) ? 1 : 0;
+/* Was fest im Umland steht: [Art, x, y] */
+function umland() { const [a, b] = rand(); return [['ruine', a - 3, a + 3], ['ruine2', a + 4, a - 3], ['kran', a - 2, a + 9], ['kran', b - 1, a - 3], ['wrack', b + 2, b - 3], ['wrack', a + 3, b + 2], ['rohre', b + 2, a + 2], ['rohre', a + 8, b + 2]]; }
+const gleisY = () => rand()[1] + 4;
+function neuerFund() {
+  const [a, b] = rand(), voll = umland(); if (S.fund.length >= CFG.fundMax) return;
+  for (let i = 0; i < 60; i++) {
+    const q = 1 + Math.floor(Math.random() * 2), r = a + Math.floor(Math.random() * (b - a + 1)), [x, y] = [[a - q, r], [r, a - q], [b + q, r], [r, b + q]][Math.floor(Math.random() * 4)];
+    if ((y === 10 && x > b) || voll.some(u => Math.abs(u[1] - x) < 2 && Math.abs(u[2] - y) < 2) || S.fund.some(f => Math.abs(f.x - x) + Math.abs(f.y - y) < 3)) continue;
+    S.fund.push({ id: S.nr++, x, y }); return;
+  }
+}
+/* Neun Stücke, drei darf man umdrehen */
+function haufenInhalt() {
+  const kennt = WL.filter(w => (S.gesamt[w] || 0) > 0 || w === 'holz' || w === 'schrott' || w === 'kohle'), offen = ERFINDUNGEN.filter(e => !erf(e.id)), l = [];
+  const n = !offen.length ? 0 : S.ohnePlan >= 3 ? 3 : Math.random() * 100 < CFG.planChance ? 1 : 0;
+  for (let i = 0; i < n; i++) l.push({ plan: wuerfel(offen).id });
+  for (let i = 0; i < 5; i++) { const w = wuerfel(kennt); l.push({ w, m: Math.max(1, Math.round((4 + Math.random() * 6) / Math.sqrt(WAREN[w].wert) * CFG.fundMenge)) }); }
+  while (l.length < 9) l.push({}); return l.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+}
+function planTeil(id) {
+  const e = ERFINDUNGEN.find(x => x.id === id); if (erf(id)) return false; S.buch.teile[id] = (S.buch.teile[id] || 0) + 1;
+  if (S.buch.teile[id] < e.teile) return false;
+  S.buch.fertig.push(id); notiz('Erfindung zusammengesetzt: ' + e.name + '.'); return true;
+}
+const denkmalVon = i => S.geb.find(b => b.typ === 'denkmal' && b.was === i);
+function stelleDenkmal(i, x, y) { const f = bauFrei(x, y); if (f) return f; if (!erf(ERFINDUNGEN[i - 1].id)) return 'Diese Erfindung ist noch nicht fertig'; if (denkmalVon(i)) return 'Dieses Denkmal steht schon'; S.geb.push({ id: S.nr++, typ: 'denkmal', was: i, x, y, stufe: 1, z: 100 }); kartenNeu(); }
+const puzzleHeute = () => { if (S.puz.d !== S.tag.d) { S.puz.d = S.tag.d; S.puz.heute = 0; } return Math.max(0, CFG.puzzleTag - S.puz.heute); };
 function neuerBewohner(haus) {
   let name; const da = new Set(S.leute.map(l => l.name));
   for (let i = 0; i < 80; i++) { name = wuerfel(VORNAMEN) + ' ' + wuerfel(NACHNAMEN); if (!da.has(name)) break; }
@@ -131,7 +172,7 @@ const arbeitsStd = p => (p.haupt ? p.hauptStd : 0) + p.neben.reduce((s, n) => s 
 function wohlstand(b) { if (!b || !b.lager) return 0; return Math.min(1, WL.filter(w => (b.lager[w] || 0) >= 4).length / 5); }
 function leistung(p, a, h) {
   const l = stufeVon(p.ep[a.j] || 0), std = arbeitsStd(p);
-  let e = (1 + 0.04 * (l - 1)) * (1 + 0.1 * fo('werkzeug'));
+  let e = (1 + 0.04 * (l - 1)) * (1 + 0.1 * fo('werkzeug')) * (1 + 0.03 * erf('blitz')) * (S.kessel.rest > 0 ? 1 + CFG.kesselBonus / 100 : 1);
   e *= Math.max(0.2, 1 - Math.max(0, a.q - CFG.muedeAb) * CFG.muedeProStunde / 100);
   e *= p.en >= 50 ? 1 : 0.4 + 0.6 * p.en / 50;
   if (istNacht(h) && !fo('laternen')) e *= 1 - CFG.nachtAbzug / 100;
@@ -144,7 +185,9 @@ const dampfAn = b => GEB[b.typ].dampf && fo('leitungen') && S.dampf > 1 && hatGe
 
 /* ---------- Ein Zeitschritt: h Stunden ---------- */
 function schritt(t, h) {
-  const std = stunde(t), belegt = {}, v = CFG.verschleiss * Math.pow(0.85, fo('vernietung'));
+  const std = stunde(t), belegt = {}, v = CFG.verschleiss * Math.pow(0.85, fo('vernietung')) * (1 - 0.05 * erf('regler'));
+  S.kessel.rest = Math.max(0, S.kessel.rest - h); S.kessel.pause = Math.max(0, S.kessel.pause - h);
+  S.fundIn -= h; if (S.fundIn <= 0) { S.fundIn = CFG.fundStunden; neuerFund(); }
   const tag = new Date(t).toDateString();
   if (S.tag.d !== tag) S.tag = { d: tag, plus: {}, minus: {} };
   wegAlter += h; if (wegAlter > 1) { wegAlter = 0; WEGE.clear(); }
@@ -155,7 +198,7 @@ function schritt(t, h) {
     const a = tun(p, std), haus = gebId(p.haus);
     p.grund = '';
     if (a.art === 'schlaf') {
-      p.en = Math.min(100, p.en + h * 11 * (0.8 + 0.3 * wohlstand(haus)) * (haus ? zf(haus.z) * (1 + 0.04 * (haus.stufe - 1)) : 0.6) * (1 + 0.2 * fo('betten')));
+      p.en = Math.min(100, p.en + h * 11 * (0.8 + 0.3 * wohlstand(haus)) * (haus ? zf(haus.z) * (1 + 0.04 * (haus.stufe - 1)) : 0.6) * (1 + 0.2 * fo('betten')) * (1 + 0.05 * erf('nachtigall')));
       continue;
     }
     if (a.art === 'frei') { p.en = Math.min(100, p.en + 3 * h); continue; }
@@ -175,7 +218,7 @@ function schritt(t, h) {
       } else e *= j.wild;
     }
     p.ort = b ? b.id : 0;
-    let m = e * j.rate * h * CFG.tempo, lernt = true;
+    let m = e * j.rate * h * CFG.tempo * (a.j === 'sammler' ? 1 + 0.05 * erf('maulwurf') : a.j === 'wasser' ? 1 + 0.1 * erf('glocke') : a.j === 'tueftler' ? 1 + 0.05 * erf('himmel') : 1), lernt = true;
     if (a.j === 'baumeister') { if (!S.geb.some(g => g.bau)) { p.grund = 'Keine Baustelle'; lernt = false; } else bauKraft += e; }
     else if (a.j === 'instand') instand.push([p, m]);
     else if (a.j === 'tueftler') { if (!S.forscht) { p.grund = 'Keine Forschung gewählt'; lernt = false; } else forsche(m); }
@@ -194,7 +237,7 @@ function schritt(t, h) {
       }
       if (m > 0) { if (verteile(ware, m, haus)) p.grund = 'Lager voll: ' + WAREN[ware].name; }
     }
-    if (lernt) p.ep[a.j] = (p.ep[a.j] || 0) + 10 * h * lernFaktor(p, a.art) * CFG.lernen;
+    if (lernt) p.ep[a.j] = (p.ep[a.j] || 0) + 10 * h * lernFaktor(p, a.art) * CFG.lernen * (1 + 0.05 * erf('orgel'));
   }
 
   /* Baustellen */
@@ -204,7 +247,7 @@ function schritt(t, h) {
   /* Verschleiß und Haushalte */
   const an = S.anteil / 100;
   for (const b of S.geb) {
-    if (b.stufe < 1) continue;
+    if (b.stufe < 1 || GEB[b.typ].sonder) continue;
     b.z = Math.max(0, b.z - 0.18 * h * v * (b.typ === 'wohnhaus' ? 1 + (an - 0.2) * 2 : 1));
     if (b.typ === 'wohnhaus') haushalt(b, h);
     if (b.rep) b.mf = flicke(b, 20 * h) || !b.rep ? 0 : 1;
@@ -246,7 +289,7 @@ const kText = k => Object.keys(k).map(w => k[w] + ' ' + WAREN[w].name).join(', '
 const frei = w => Math.max(0, S.lager[w] - S.reserve[w]);
 function nimm(w, m) { S.lager[w] = Math.max(0, S.lager[w] - m); buche(w, -m); }
 const dampfMax = () => { const k = S.geb.find(b => b.typ === 'kesselhaus' && b.stufe > 0); return k ? 200 * k.stufe : 0; };
-const zuzugDauer = () => S.leute.length === 1 ? CFG.ersterZuzug : CFG.zuzugStunden * (1 + CFG.zuzugPlus / 100 * (S.leute.length - 2));
+const zuzugDauer = () => S.leute.length === 1 ? CFG.ersterZuzug : CFG.zuzugStunden * (1 - 0.05 * erf('kutsche')) * (1 + CFG.zuzugPlus / 100 * (S.leute.length - 2));
 const bewohner = b => S.leute.filter(p => p.haus === b.id);
 const freiesHaus = () => haeuser().find(b => bewohner(b).length < Math.min(4, b.stufe) && amNetz(b));
 function ankunft() {
@@ -290,7 +333,7 @@ function fertig(b) {
 function forsche(m) {
   const f = S.forscht; f.hat += m; if (f.hat < f.soll) return;
   S.forschung[f.id] = fo(f.id) + 1; S.forscht = null; const n = FORSCHUNG[f.id].name;
-  if (f.id === 'land1' || f.id === 'land2') { const [, b] = rand(); for (let x = 10; x <= b; x++) if (!gebBei(x, 10) && !S.str[k2(x, 10)] && x > b - 2) S.str[k2(x, 10)] = { t: 1, z: 100 }; ereignis('boden'); }
+  if (f.id === 'land1' || f.id === 'land2') { const [, b] = rand(); for (let x = 10; x <= b; x++) if (!gebBei(x, 10) && !S.str[k2(x, 10)] && x > b - 2) S.str[k2(x, 10)] = { t: 1, z: 100 }; S.fund = S.fund.filter(q => !imFeld(q.x, q.y)); ereignis('boden'); }
   notiz('Erforscht: ' + n + '.'); melde('Erforscht: ' + n, 'gut'); kartenNeu();
 }
 
@@ -371,6 +414,7 @@ function strasseWeg(x, y) {
 const versetzKosten = b => mal(kostenRoh(b.typ, 1), CFG.versetzen / 100 * CFG.kosten);
 function versetze(b, x, y) { const f = bauFrei(x, y); if (f) return f; const k = CFG.versetzen ? versetzKosten(b) : {}; if (!zahle(k)) return fehlText(k); b.x = x; b.y = y; kartenNeu(); }
 function abreissen(b) {
+  if (b.typ === 'altkessel') return 'Der Stadtkessel bleibt stehen';
   if (b.typ === 'wohnhaus' && b.stufe > 0) {
     if (haeuser().length < 2) return 'Das letzte Wohnhaus bleibt stehen';
     const ziel = haeuser().filter(o => o !== b), pl = ziel.reduce((n, o) => n + Math.max(0, Math.min(4, o.stufe) - bewohner(o).length), 0);
@@ -435,6 +479,6 @@ function vorspulen(std) { const echt = S.t; laufeBis(echt + std * 3600e3); S.t =
 function speichern() { try { localStorage.setItem(SPKEY, JSON.stringify(S)); return true; } catch (e) { return false; } }
 function laden() {
   try { Object.assign(CFG, JSON.parse(localStorage.getItem(CFKEY) || '{}')); } catch (e) {}
-  try { const d = JSON.parse(localStorage.getItem(SPKEY)); if (d && d.v && d.geb) { S = d; return true; } } catch (e) {}
+  try { const d = JSON.parse(localStorage.getItem(SPKEY)); if (d && d.v && d.geb) { S = d; ergaenze(); return true; } } catch (e) {}
   neuesSpiel(); return false;
 }
