@@ -8,10 +8,25 @@ const fensterOffen = () => !$('fenster').hidden;
 function werkbank() {
   const k = S.kessel, z = Math.ceil(k.pause * 60), r = puzzleHeute();
   let h = '<h3>Alter Stadtkessel</h3>' + offenK(`<div class="kk"><img class="bild" style="width:84px;height:86px" alt="" src="${gBild('altkessel', 1)}"><div class="kt"><b>${k.rest > 0 ? 'Volldampf: noch ' + Math.ceil(k.rest * 60) + ' min' : z > 0 ? 'Kühlt ab: noch ' + z + ' min' : 'Bereit zum Aufpumpen'}</b><small>Triff den grünen Bereich: Alle arbeiten ${CFG.kesselMinuten} min lang ${CFG.kesselBonus} % schneller.</small></div></div><div class="reihe">${knopf('kessel', 'Zum Kessel', '', z > 0)}</div>`);
+  h += maschinenListe();
   h += '<h3>Schrott durchwühlen</h3>' + (S.fund.length ? S.fund.map((f, i) => `<div class="karte" data-k="fu${f.id}"><div><div class="kk"><span class="bild kl">${ic('schrott', '')}</span><div class="kt"><b>Glänzender Haufen</b><small>liegt im Umland</small></div></div><div class="reihe">${knopf('fund:' + f.id, 'Durchwühlen')}${knopf('fundort:' + f.id, 'Zeigen', 'zwei')}</div></div></div>`).join('') : `<p class="txt">Gerade nichts zu finden. Der nächste Haufen kommt in ${zeit(S.fundIn)}.</p>`);
   h += '<h3>Rohrpuzzle</h3>' + offenK(`<div class="kk"><span class="bild kl">${ic('rohr', '')}</span><div class="kt"><b>Schwierigkeit ${S.puz.stufe}</b><small>${r ? 'Heute noch ' + r + '-mal mit Belohnung.' : 'Heute ohne Belohnung, morgen gibt es wieder welche.'}</small></div></div><div class="reihe">${knopf('puzzle', PZ && PZ.fertig && PZ.lohn && !PZ.genommen ? 'Belohnung abholen' : PZ && !PZ.fertig ? 'Weiterspielen' : 'Spielen')}</div>`);
   h += `<h3>Sammelbuch ${S.buch.fertig.length} / ${ERFINDUNGEN.length}</h3><p class="txt">Bauplanstücke liegen in den Schrotthaufen.</p>` + ERFINDUNGEN.map((e, i) => { const da = erf(e.id), n = S.buch.teile[e.id] || 0, steht = denkmalVon(i + 1); return `<div class="karte ${da ? '' : 'dunkel'}" data-k="e${i}"><div><div class="kk"><img class="bild ${da ? '' : 'schatten'}" style="width:76px;height:78px" alt="" src="${gBild('denkmal', i + 1)}"><div class="kt"><b>${n || da ? e.name : 'Unbekannte Erfindung'}</b><small>${n || da ? e.text : 'Noch kein Bauplanstück gefunden.'}</small>${da ? '<small class="gutt">Fertig, Bonus wirkt</small>' : balken(n / e.teile, 'b') + `<small class="zahl">${n} / ${e.teile} Stücke</small>`}</div></div>${da ? `<div class="reihe">${steht ? knopf('zeige:' + steht.id, 'Ansehen', 'zwei') : knopf('denkmal:' + (i + 1), 'Als Denkmal aufstellen')}</div>` : ''}</div></div>`; }).join('');
   return h;
+}
+
+/* ---------- Maschinen auf Zeit ---------- */
+const maschStd = {};
+function maschTeil(b) {
+  const g = GEB[b.typ], w = g.ware;
+  if (b.lauf) { const f = 1 - b.lauf.rest / b.lauf.ges; return `<div class="bz" style="margin:0"><span>${b.mp ? 'Wartet, bis im Lager Platz ist' : 'Läuft noch ' + zeit(b.lauf.rest)}</span><b class="zahl">${zahl(b.lauf.menge)} ${WAREN[w].name}</b></div>${balken(f, b.mp ? 'r' : 'g')}<div class="reihe">${knopf('mstopp:' + b.id, U.sicher === 'mstopp' + b.id ? 'Wirklich abstellen?' : 'Abstellen', U.sicher === 'mstopp' + b.id ? 'rot' : 'zwei')}</div>`; }
+  if (b.kuehl > 0) return `<p class="txt">Kühlt ab, wieder bereit in ${zeit(b.kuehl)}.</p>`;
+  const n = klemm(maschStd[b.id] || 1, 1, CFG.maschStunden), k = maschBraucht(b.typ, n), m = maschProH(b) * n, voll = S.geb.filter(x => x.lauf).length >= maschMax(), nachher = S.lager[w] - (k[w] || 0), pl = Math.max(0, platz() - nachher); let st = ''; for (let i = 1; i <= CFG.maschStunden; i++) st += `<button class="${i === n ? 'an' : ''}" data-a="mstd:${b.id}:${i}">${i} h</button>`;
+  return `<div class="wahl">${st}</div><div class="bz"><span>Kostet</span><span>Bringt etwa</span></div><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">${kost(k)}<div class="kost"><span class="gutt">${ic(w)}+${zahl(m)}</span></div></div>${b.z < 70 ? '<div class="grund">Abgenutzt: leistet nur ' + Math.round(zf(b.z) * 100) + ' %</div>' : ''}${pl < m ? `<p class="txt">Im Lager ist nur Platz für ${zahl(pl)}. Danach wartet sie.</p>` : ''}<div class="reihe">${knopf('man:' + b.id, 'Anwerfen', '', !reicht(k) || voll)}</div>${voll ? `<div class="grund">${maschMax() === 1 ? 'Es läuft schon eine Maschine' : 'Es laufen schon ' + maschMax() + ' Maschinen'}</div>` : reicht(k) ? '' : `<div class="grund">${fehlText(k)}</div>`}`;
+}
+function maschinenListe() {
+  const da = S.geb.filter(b => GEB[b.typ].masch), alle = Object.keys(GEB).filter(t => GEB[t].masch).length;
+  return `<h3>Maschinen auf Zeit ${S.geb.filter(b => b.lauf).length} / ${maschMax()}</h3>` + da.map(b => `<div class="karte" data-k="ma${b.id}"><div><div class="kk"><img class="bild" alt="" src="${gBild(b.typ, 1)}"><div class="kt"><b>${GEB[b.typ].name}</b><small>${b.stufe ? 'Zustand ' + Math.round(b.z) + ' %' : 'Wird gebaut, noch ' + zeit(b.bau.rest)}</small></div></div>${b.stufe ? maschTeil(b) : ''}</div></div>`).join('') + (da.length < alle ? `<p class="txt">${da.length ? 'Weitere Maschinen findest du' : 'Du hast noch keine. Du findest sie'} unter „Bauen“ ganz unten.</p><div class="reihe" style="margin-bottom:10px">${knopf('mbauen', 'Maschinen bauen', 'zwei')}</div>` : '');
 }
 
 /* ---------- 1. Stadtkessel ---------- */
@@ -74,6 +89,9 @@ function puzzleLohn() { if (!PZ.lohn || PZ.genommen) return `<p class="txt" styl
 
 /* Knöpfe dieser Datei; menue.js hängt sie an */
 const TAT_SPIELE = {
+  mstd(id, n) { maschStd[id] = +n; }, man(id) { const b = gebId(+id); if (ob(maschAn(b, klemm(maschStd[id] || 1, 1, CFG.maschStunden)))) { melde(GEB[b.typ].name + ' läuft an.', 'gut'); speichern(); } },
+  mstopp(id) { if (U.sicher !== 'mstopp' + id) { U.sicher = 'mstopp' + id; return; } U.sicher = ''; maschStopp(gebId(+id)); melde('Abgestellt. Der übrige Brennstoff ist zurück im Lager.'); speichern(); },
+  mbauen() { oeffne('bauen'); const e = [...document.querySelectorAll('#inhalt h3')].find(x => /Maschinen/.test(x.textContent)); if (e) e.scrollIntoView({ block: 'start' }); },
   kessel() { S.kessel.pause > 0 ? melde('Der Kessel kühlt noch ab: ' + Math.ceil(S.kessel.pause * 60) + ' min', 'schlecht') : kesselSpiel(); },
   pumpen() { if (SP && SP.art === 'kessel' && !SP.ende) { SP.p = Math.min(108, SP.p + 8 + Math.random() * 5); SP.v += 14; } }, ventil() { if (SP && SP.n > 3) kesselEnde(false); },
   fund: id => wuehle(+id), fundort(id) { const f = S.fund.find(x => x.id === +id); schliesse(); kameraAuf(f.x, f.y); }, dreh: i => drehe(+i),

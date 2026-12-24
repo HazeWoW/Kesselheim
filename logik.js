@@ -248,6 +248,7 @@ function schritt(t, h) {
   const an = S.anteil / 100;
   for (const b of S.geb) {
     if (b.stufe < 1 || GEB[b.typ].sonder) continue;
+    if (GEB[b.typ].masch) { maschine(b, h, v); if (b.rep) b.mf = flicke(b, 20 * h) || !b.rep ? 0 : 1; continue; }
     b.z = Math.max(0, b.z - 0.18 * h * v * (b.typ === 'wohnhaus' ? 1 + (an - 0.2) * 2 : 1));
     if (b.typ === 'wohnhaus') haushalt(b, h);
     if (b.rep) b.mf = flicke(b, 20 * h) || !b.rep ? 0 : 1;
@@ -337,6 +338,28 @@ function forsche(m) {
   notiz('Erforscht: ' + n + '.'); melde('Erforscht: ' + n, 'gut'); kartenNeu();
 }
 
+/* ---------- Maschinen auf Zeit ---------- */
+const maschProH = b => CFG[GEB[b.typ].masch] * CFG.tempo * zf(b.z);
+const maschBraucht = (typ, std) => mal(GEB[typ].brennt, std * CFG.maschBrennstoff);
+const maschMax = () => CFG.maschMax + fo('feuerung2');
+function maschine(b, h, v) {
+  const w = GEB[b.typ].ware; b.mp = 0;
+  if (!b.lauf) { if (b.kuehl > 0) b.kuehl = Math.max(0, b.kuehl - h); return; }
+  if (S.lager[w] >= platz() - 0.01) { b.mp = 1; return; }                 // Lager voll: warten, nichts verbrauchen
+  const d = Math.min(h, b.lauf.rest), m = rein(w, maschProH(b) * d);
+  b.lauf.menge += m; b.lauf.rest -= d; b.z = Math.max(0, b.z - CFG.maschAbnutzung * v * d);
+  if (b.lauf.rest <= 1e-6) { const t = GEB[b.typ].name + ' ist fertig: ' + Math.round(b.lauf.menge) + ' ' + WAREN[w].name + '.'; notiz(t); melde(t, 'gut'); maschAus(b); }
+}
+function maschAus(b) { b.kuehl = (b.lauf.ges - Math.max(0, b.lauf.rest)) * CFG.maschKuehl / 100; b.lauf = null; b.mp = 0; }
+function maschAn(b, std) {
+  const n = GEB[b.typ].name; if (b.lauf) return n + ' läuft schon'; if (b.kuehl > 0) return n + ' kühlt noch ab';
+  if (S.geb.filter(x => x.lauf).length >= maschMax()) return maschMax() === 1 ? 'Es läuft schon eine Maschine' : 'Es laufen schon ' + maschMax() + ' Maschinen';
+  const k = maschBraucht(b.typ, std); if (!zahle(k)) return fehlText(k);
+  b.lauf = { rest: std, ges: std, menge: 0, k };
+}
+/* Vorzeitig abstellen: unverbrauchter Brennstoff kommt zurück */
+function maschStopp(b) { if (!b.lauf) return; const f = b.lauf.rest / b.lauf.ges; for (const w in b.lauf.k) rein(w, b.lauf.k[w] * f); maschAus(b); }
+
 /* ---------- Tauschhandel ---------- */
 const preis = (w, menge, soll) => WAREN[w].wert * klemm(soll / (menge + 2), 0.4, 3);
 function handeln() {
@@ -393,6 +416,7 @@ function baue(typ, x, y) {
   const d = dauer(typ, 1); S.geb.push({ id: S.nr++, typ, x, y, stufe: 0, z: 100, bau: { rest: d, ges: d } }); kartenNeu();
 }
 function ausbauen(b) {
+  if (GEB[b.typ].masch) return 'Diese Maschine hat nur eine Stufe';
   if (b.bau) return 'Hier wird schon gebaut'; if (b.stufe >= MAXSTUFE) return 'Höchste Stufe erreicht';
   if (baustellenVoll()) return 'Schon ' + CFG.baustellen + ' Baustellen offen';
   const k = kosten(b.typ, b.stufe + 1); if (!zahle(k)) return fehlText(k);
@@ -462,6 +486,7 @@ function hinweise() {
   for (const w of WL) if (S.lager[w] >= pl - 0.5) l.push(['warn', WAREN[w].name + ': Stadtlager ist voll', 'lager']);
   for (const b of haeuser()) if (!amNetz(b)) l.push(['schlecht', 'Ein Wohnhaus hat keine Straße zum Stadttor', 'bauen']);
   if (!freiesHaus()) l.push(['warn', 'Kein freies Bett: Zuzug pausiert', 'bauen']);
+  for (const b of S.geb) if (b.lauf && b.mp) l.push(['warn', GEB[b.typ].name + ' wartet: Lager voll', 'werkbank']);
   const k = S.geb.filter(b => b.stufe > 0 && b.z < 50); if (k.length) l.push(['schlecht', k.length + (k.length > 1 ? ' Gebäude sind' : ' Gebäude ist') + ' stark abgenutzt', 'stadt']);
   const s = Object.values(S.str).filter(x => x.z < 50).length; if (s) l.push(['schlecht', s + ' Straßenfelder sind stark abgenutzt', 'stadt']);
   const m = S.leute.filter(p => p.en < 15); if (m.length) l.push(['warn', 'Übermüdet: ' + m.slice(0, 3).map(p => p.name.split(' ')[0]).join(', '), 'leute']);

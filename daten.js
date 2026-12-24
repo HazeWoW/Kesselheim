@@ -4,7 +4,7 @@
    HIER ANPASSEN: Das sind nur die Standardwerte.
    Im Spiel änderst du alles unter „Verwaltung“ – das hat immer Vorrang.
    ===================================================================== */
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
 
 const STANDARD = {
   tempo: 1, baudauer: 1, kosten: 1, lernen: 1, verschleiss: 1,
@@ -18,7 +18,9 @@ const STANDARD = {
   leisteZu: 8, bilder: 30,
   kesselBonus: 25, kesselMinuten: 10, kesselPause: 20,
   fundStunden: 3, fundMax: 3, fundMenge: 1, planChance: 60,
-  puzzleTag: 5, puzzleLohn: 1
+  puzzleTag: 5, puzzleLohn: 1,
+  mPumpe: 30, mGreifer: 25, mSaege: 25, mBohrer: 12, mStampfer: 8,
+  maschBrennstoff: 1, maschStunden: 3, maschKuehl: 100, maschMax: 1, maschAbnutzung: 4
 };
 
 /* Beschreibung der Felder in der Verwaltung: Schlüssel, Name, min, max, Schritt, Einheit */
@@ -63,6 +65,18 @@ const FELDER = [
     ['planChance', 'Haufen mit Bauplanstück', 0, 100, 5, '%'],
     ['puzzleTag', 'Rohrpuzzle mit Belohnung am Tag', 0, 100, 1, ''],
     ['puzzleLohn', 'Belohnung im Rohrpuzzle', 0.1, 20, 0.1, '×']
+  ]],
+  ['Maschinen auf Zeit', [
+    ['mPumpe', 'Dampfpumpe: Wasser je Stunde', 1, 1000, 1, ''],
+    ['mGreifer', 'Schrottgreifer: Schrott je Stunde', 1, 1000, 1, ''],
+    ['mSaege', 'Dampfsäge: Holz je Stunde', 1, 1000, 1, ''],
+    ['mBohrer', 'Kohlenbohrer: Kohle je Stunde', 1, 1000, 1, ''],
+    ['mStampfer', 'Erzstampfer: Eisen je Stunde', 1, 1000, 1, ''],
+    ['maschBrennstoff', 'Verbrauch', 0.1, 10, 0.1, '×'],
+    ['maschStunden', 'Längste Laufzeit', 1, 8, 1, 'h'],
+    ['maschKuehl', 'Abkühlen, gemessen an der Laufzeit', 0, 500, 10, '%'],
+    ['maschMax', 'Maschinen gleichzeitig', 1, 5, 1, ''],
+    ['maschAbnutzung', 'Abnutzung je Stunde', 0, 50, 1, '%']
   ]],
   ['Sonstiges', [
     ['roboterMax', 'Dampfroboter höchstens', 0, 10, 1, ''],
@@ -120,6 +134,11 @@ const GEB = {
   schmiede: { name: 'Schmiede', beruf: 'schmied', dampf: 1, text: 'Aus Schrott und Kohle wird Eisen.', dauer: 4, kosten: { holz: 60, schrott: 60, kohle: 20, wasser: 20 } },
   werkstatt: { name: 'Werkstatt', beruf: 'mechaniker', dampf: 1, forschung: 'feinmechanik', text: 'Aus Eisen werden Zahnräder und Rohre.', dauer: 6, kosten: { holz: 70, eisen: 40, kohle: 20 } },
   kesselhaus: { name: 'Kesselhaus', beruf: 'heizer', forschung: 'dampfkraft', einmal: 1, text: 'Macht aus Kohle und Wasser Dampf für Roboter und Maschinen.', dauer: 12, kosten: { eisen: 60, rohr: 20, zahnrad: 10, kohle: 40 } },
+  dampfpumpe: { name: 'Dampfpumpe', masch: 'mPumpe', ware: 'wasser', brennt: { holz: 5 }, einmal: 1, text: 'Pumpt auf Zeit Wasser.', dauer: 0.5, kosten: { holz: 20, schrott: 20 } },
+  greifer: { name: 'Schrottgreifer', masch: 'mGreifer', ware: 'schrott', brennt: { holz: 8, wasser: 4 }, einmal: 1, text: 'Holt auf Zeit Schrott.', dauer: 0.75, kosten: { holz: 30, schrott: 25, wasser: 10 } },
+  dampfsaege: { name: 'Dampfsäge', masch: 'mSaege', ware: 'holz', brennt: { kohle: 3, wasser: 5 }, einmal: 1, text: 'Sägt auf Zeit Holz.', dauer: 1.5, kosten: { holz: 30, schrott: 50, kohle: 10 } },
+  bohrer: { name: 'Kohlenbohrer', masch: 'mBohrer', ware: 'kohle', brennt: { holz: 12, wasser: 6 }, einmal: 1, text: 'Bohrt auf Zeit nach Kohle.', dauer: 2, kosten: { holz: 50, schrott: 60, kohle: 10, wasser: 20 } },
+  stampfer: { name: 'Erzstampfer', masch: 'mStampfer', ware: 'eisen', brennt: { kohle: 4, wasser: 8, schrott: 10 }, einmal: 1, forschung: 'feinmechanik', text: 'Stampft auf Zeit Eisen.', dauer: 5, kosten: { holz: 60, eisen: 30, kohle: 20 } },
   altkessel: { name: 'Alter Stadtkessel', sonder: 1, text: 'Ein Erbstück. Mit dem richtigen Druck treibt er die ganze Stadt an.', kosten: {} },
   denkmal: { name: 'Denkmal', sonder: 1, text: 'Eine alte Erfindung aus deinem Sammelbuch.', kosten: {} }
 };
@@ -149,6 +168,7 @@ const FORSCHUNG = {
   betten:      { name: 'Federbetten', text: 'Bewohner erholen sich 20 % schneller.', wissen: 90, kosten: { eisen: 15, holz: 40 } },
   land1:       { name: 'Landvermessung', text: 'Das Raster wächst auf 16 × 16 Felder.', wissen: 110, kosten: { holz: 80, schrott: 60 } },
   vernietung:  { name: 'Vernietung', text: 'Alles verschleißt 15 % langsamer, je Stufe.', wissen: 100, mehr: 3, kosten: { eisen: 25 } },
+  feuerung2:   { name: 'Doppelte Feuerung', text: 'Eine Maschine auf Zeit mehr darf gleichzeitig laufen.', wissen: 130, kosten: { eisen: 20, kohle: 30 } },
   laternen:    { name: 'Gaslaternen', text: 'Kein Abzug mehr bei Nachtarbeit, die Straßen leuchten.', wissen: 120, nach: 'feinmechanik', kosten: { rohr: 15, kohle: 30 } },
   dampfkraft:  { name: 'Dampfkraft', text: 'Schaltet das Kesselhaus frei.', wissen: 170, nach: 'feinmechanik', kosten: { rohr: 10, eisen: 30, wasser: 60 } },
   leitungen:   { name: 'Dampfleitungen', text: 'Rohre versorgen Sägewerk, Schmiede und Werkstatt: 30 % schneller.', wissen: 230, nach: 'dampfkraft', kosten: { rohr: 40 } },
