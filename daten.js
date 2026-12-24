@@ -4,7 +4,7 @@
    HIER ANPASSEN: Das sind nur die Standardwerte.
    Im Spiel änderst du alles unter „Verwaltung“ – das hat immer Vorrang.
    ===================================================================== */
-const VERSION = '1.0.2';
+const VERSION = '1.1.0';
 
 const STANDARD = {
   tempo: 1, baudauer: 1, kosten: 1, lernen: 1, verschleiss: 1,
@@ -15,6 +15,9 @@ const STANDARD = {
   hauptMin: 8, hauptMax: 10, nebenMax: 6,
   muedeAb: 8, muedeProStunde: 6, nachtAbzug: 15,
   handelStunden: 2, versetzen: 20, abriss: 30,
+  roboWissen: 60, roboLeistung: 4, roboKohle: 0.4, roboWasser: 1, roboDampf: 3, roboAbnutzung: 100,
+  tempoOhne: 30, tempoPfad: 50, tempoPflaster: 70, wegEinfluss: 3,
+  bandDampf: 0.1, bandKohle: 0.03, bandAbnutzung: 100, umschulen: 24,
   leisteZu: 8, bilder: 30,
   kesselBonus: 25, kesselMinuten: 10, kesselPause: 20,
   fundStunden: 3, fundMax: 3, fundMenge: 1, planChance: 60,
@@ -78,8 +81,28 @@ const FELDER = [
     ['maschMax', 'Maschinen gleichzeitig', 1, 5, 1, ''],
     ['maschAbnutzung', 'Abnutzung je Stunde', 0, 50, 1, '%']
   ]],
+  ['Dampfroboter', [
+    ['roboWissen', 'Wissen bis zum ersten Roboter', 10, 2000, 10, ''],
+    ['roboLeistung', 'Ware je Stunde ohne Verbesserung', 0.5, 100, 0.5, ''],
+    ['roboKohle', 'Kohle je Stunde (eigener Kessel)', 0, 20, 0.1, ''],
+    ['roboWasser', 'Wasser je Stunde (eigener Kessel)', 0, 20, 0.1, ''],
+    ['roboDampf', 'Dampf je Stunde (mit Kesselhaus)', 0, 50, 0.5, ''],
+    ['roboAbnutzung', 'Abnutzung', 0, 500, 10, '%'],
+    ['roboterMax', 'Roboter ohne weitere Forschung', 0, 10, 1, '']
+  ]],
+  ['Straßen und Wege', [
+    ['tempoOhne', 'Lauftempo ohne Straße', 5, 100, 5, '%'],
+    ['tempoPfad', 'Lauftempo Trampelpfad', 5, 100, 5, '%'],
+    ['tempoPflaster', 'Lauftempo Pflasterstraße', 5, 100, 5, '%'],
+    ['wegEinfluss', 'Wie stark lange Wege bremsen', 0, 20, 0.5, '']
+  ]],
+  ['Förderbänder und Verwalter', [
+    ['bandDampf', 'Dampf je Bandfeld und Stunde', 0, 5, 0.05, ''],
+    ['bandKohle', 'Kohle je Bandfeld und Stunde (ohne Kesselhaus)', 0, 5, 0.01, ''],
+    ['bandAbnutzung', 'Abnutzung der Bänder', 0, 500, 10, '%'],
+    ['umschulen', 'Verwalter wechselt einen Beruf frühestens nach', 0, 240, 6, 'h']
+  ]],
   ['Sonstiges', [
-    ['roboterMax', 'Dampfroboter höchstens', 0, 10, 1, ''],
     ['handelStunden', 'Haushalte tauschen alle', 0.5, 24, 0.5, 'h'],
     ['versetzen', 'Versetzen kostet vom Bauwert', 0, 100, 5, '%'],
     ['abriss', 'Abriss bringt zurück', 0, 100, 5, '%'],
@@ -139,6 +162,7 @@ const GEB = {
   dampfsaege: { name: 'Dampfsäge', masch: 'mSaege', ware: 'holz', brennt: { kohle: 3, wasser: 5 }, einmal: 1, text: 'Sägt auf Zeit Holz.', dauer: 1.5, kosten: { holz: 30, schrott: 50, kohle: 10 } },
   bohrer: { name: 'Kohlenbohrer', masch: 'mBohrer', ware: 'kohle', brennt: { holz: 12, wasser: 6 }, einmal: 1, text: 'Bohrt auf Zeit nach Kohle.', dauer: 2, kosten: { holz: 50, schrott: 60, kohle: 10, wasser: 20 } },
   stampfer: { name: 'Erzstampfer', masch: 'mStampfer', ware: 'eisen', brennt: { kohle: 4, wasser: 8, schrott: 10 }, einmal: 1, forschung: 'feinmechanik', text: 'Stampft auf Zeit Eisen.', dauer: 5, kosten: { holz: 60, eisen: 30, kohle: 20 } },
+  verwalterbuero: { name: 'Verwalterbüro', fest: 1, einmal: 1, forschung: 'verwalter', text: 'Ein Automat mit Zylinder teilt die Bewohner nach deinen Prioritäten ein.', dauer: 6, kosten: { holz: 80, schrott: 60, eisen: 25 } },
   altkessel: { name: 'Alter Stadtkessel', sonder: 1, text: 'Ein Erbstück. Mit dem richtigen Druck treibt er die ganze Stadt an.', kosten: {} },
   denkmal: { name: 'Denkmal', sonder: 1, text: 'Eine alte Erfindung aus deinem Sammelbuch.', kosten: {} }
 };
@@ -156,16 +180,26 @@ const ERFINDUNGEN = [
 const MAXSTUFE = 5;
 
 const STRASSEN = {
-  1: { name: 'Trampelpfad', weg: 1, kosten: { holz: 2, schrott: 1 }, abrieb: 0.5 },
-  2: { name: 'Pflasterstraße', weg: 0.6, kosten: { schrott: 6, kohle: 2 }, abrieb: 0.15, forschung: 'wegebau' }
+  1: { name: 'Trampelpfad', tempo: 'tempoPfad', kosten: { holz: 2, schrott: 1 }, abrieb: 0.5 },
+  2: { name: 'Pflasterstraße', tempo: 'tempoPflaster', kosten: { schrott: 6, kohle: 2 }, abrieb: 0.15, forschung: 'wegebau' }
 };
-const WEG_WILD = 3;
+const BAND_KOSTEN = { eisen: 3, zahnrad: 1 };
+/* Roboterteile: Stufe 0 bis 5 */
+const ROBOTEILE = {
+  arme:   { name: 'Greifarme', text: 'Trägt 40 % mehr je Stufe.', kosten: n => ({ schrott: 20 * n, eisen: 5 * n, zahnrad: 4 * (n - 2) }) },
+  lauf:   { name: 'Laufwerk', text: 'Läuft 13 % schneller je Stufe, schlechte Wege bremsen weniger.', kosten: n => ({ schrott: 15 * n, eisen: 6 * n, zahnrad: 5 * (n - 2) }) },
+  kessel: { name: 'Kessel', text: 'Verbraucht 13 % weniger je Stufe.', kosten: n => ({ kohle: 8 * n, eisen: 6 * n, rohr: 5 * (n - 2) }) },
+  panzer: { name: 'Panzerung', text: 'Verschleißt 14 % langsamer je Stufe.', kosten: n => ({ schrott: 20 * n, eisen: 8 * n, rohr: 3 * (n - 2) }) }
+};
+/* Prioritäten des Stadtverwalters */
+const PRIOS = { rohstoffe: 'Holz, Schrott, Wasser', kohle: 'Kohle', eisen: 'Eisen', teile: 'Zahnräder und Rohre', dampf: 'Dampf', forschung: 'Forschung', bauen: 'Bauen', reparieren: 'Reparieren' };
 
 const FORSCHUNG = {
   wegebau:     { name: 'Wegebau', text: 'Pflasterstraßen: schneller und haltbarer.', wissen: 40, kosten: { schrott: 30 } },
   werkzeug:    { name: 'Bessere Werkzeuge', text: 'Alle arbeiten 10 % schneller, je Stufe.', wissen: 60, mehr: 5, kosten: { schrott: 30, holz: 30 } },
   feinmechanik:{ name: 'Feinmechanik', text: 'Schaltet die Werkstatt frei: Zahnräder und Rohre.', wissen: 80, kosten: { eisen: 15, holz: 30 } },
   betten:      { name: 'Federbetten', text: 'Bewohner erholen sich 20 % schneller.', wissen: 90, kosten: { eisen: 15, holz: 40 } },
+  verwalter:   { name: 'Rechenautomat', text: 'Schaltet das Verwalterbüro frei: Ein Automat teilt deine Leute ein.', wissen: 140, kosten: { schrott: 60, eisen: 20 } },
   land1:       { name: 'Landvermessung', text: 'Das Raster wächst auf 16 × 16 Felder.', wissen: 110, kosten: { holz: 80, schrott: 60 } },
   vernietung:  { name: 'Vernietung', text: 'Alles verschleißt 15 % langsamer, je Stufe.', wissen: 100, mehr: 3, kosten: { eisen: 25 } },
   feuerung2:   { name: 'Doppelte Feuerung', text: 'Eine Maschine auf Zeit mehr darf gleichzeitig laufen.', wissen: 130, kosten: { eisen: 20, kohle: 30 } },
@@ -173,10 +207,12 @@ const FORSCHUNG = {
   dampfkraft:  { name: 'Dampfkraft', text: 'Schaltet das Kesselhaus frei.', wissen: 170, nach: 'feinmechanik', kosten: { rohr: 10, eisen: 30, wasser: 60 } },
   leitungen:   { name: 'Dampfleitungen', text: 'Rohre versorgen Sägewerk, Schmiede und Werkstatt: 30 % schneller.', wissen: 230, nach: 'dampfkraft', kosten: { rohr: 40 } },
   feuerung:    { name: 'Selbstfeuerung', text: 'Der Kessel heizt auch ohne Heizer, mit 40 % Leistung.', wissen: 300, nach: 'dampfkraft', kosten: { zahnrad: 30, rohr: 20 } },
-  roboter:     { name: 'Dampfroboter', text: 'Dein erster Blechkamerad schleppt Tag und Nacht.', wissen: 400, nach: 'dampfkraft', kosten: { zahnrad: 40, rohr: 30, eisen: 50 } },
+  roboter:     { name: 'Dampfroboter', text: 'Dein erster Blechkamerad schleppt Tag und Nacht. Er hat einen eigenen kleinen Kessel.', wissen: 60, kosten: { schrott: 30, holz: 20 } },
+  roboter2:    { name: 'Roboterwerk', text: 'Ein Roboter mehr, je Stufe. Roboter können dann auch reparieren.', wissen: 220, mehr: 3, nach: 'roboter', kosten: { eisen: 40, zahnrad: 12 } },
+  band:        { name: 'Förderbänder', text: 'Bänder bringen Waren ans Lager, niemand muss mehr tragen.', wissen: 150, nach: 'feinmechanik', kosten: { eisen: 30, zahnrad: 10 } },
   land2:       { name: 'Große Vermessung', text: 'Das Raster wächst auf 20 × 20 Felder.', wissen: 450, nach: 'land1', kosten: { holz: 200, eisen: 80 } }
 };
-const ROBOTER_KOSTEN = { zahnrad: 30, rohr: 20, eisen: 40, kohle: 20 };
+const ROBOTER_KOSTEN = n => n ? { schrott: 80, kohle: 30, eisen: 30 * n, zahnrad: 10 * n, rohr: 6 * n } : { schrott: 80, holz: 40, kohle: 15 };
 
 const SCHICHTEN = { frueh: { name: 'Früh', ab: 6 }, spaet: { name: 'Spät', ab: 14 }, nacht: { name: 'Nacht', ab: 22 } };
 
@@ -185,16 +221,24 @@ const NACHNAMEN = ['Kesselring','Nietmann','Dampf','Rußwurm','Kupfer','Zahnrath
 
 /* Ziele: Text, Prüfung, kleine Belohnung */
 const ZIELE = [
-  ['Baue deine Hütte auf Stufe 2 aus, damit ein zweites Bett Platz hat', s => haeuser().some(b => b.stufe >= 2), { holz: 10, schrott: 10 }],
-  ['Empfange den zweiten Bewohner', s => s.leute.length >= 2, { holz: 25, schrott: 20 }],
-  ['Baue ein Stadtlager', s => hatGeb('stadtlager'), { holz: 20, schrott: 15 }],
-  ['Baue Sägewerk und Schrottplatz', s => hatGeb('saegewerk') && hatGeb('schrottplatz'), { wasser: 30 }],
-  ['Baue einen Pumpenbrunnen', s => hatGeb('brunnen'), { holz: 40 }],
-  ['Baue eine Tüftlerstube und beginne zu forschen', s => hatGeb('tueftlerstube') && (s.forscht || Object.keys(s.forschung).length), { schrott: 40 }],
-  ['Baue Köhlerei und Schmiede', s => hatGeb('koehlerei') && hatGeb('schmiede'), { kohle: 30 }],
-  ['Bringe 4 Bewohner in die Stadt', s => s.leute.length >= 4, { eisen: 10 }],
-  ['Erforsche Feinmechanik und baue die Werkstatt', s => hatGeb('werkstatt'), { eisen: 20 }],
-  ['Baue das Kesselhaus', s => hatGeb('kesselhaus'), { kohle: 60, wasser: 60 }],
-  ['Baue deinen ersten Dampfroboter', s => s.roboter.length > 0, { zahnrad: 15, rohr: 15 }],
-  ['Bringe 10 Bewohner in die Stadt', s => s.leute.length >= 10, { eisen: 60 }]
+  ['Baue deine Hütte auf Stufe 2 aus, damit ein zweites Bett Platz hat', s => haeuser().some(b => b.stufe >= 2), { holz: 10, schrott: 10 }, 'haus2'],
+  ['Empfange den zweiten Bewohner', s => s.leute.length >= 2, { holz: 25, schrott: 20 }, 'zwei'],
+  ['Baue ein Stadtlager', s => hatGeb('stadtlager'), { holz: 20, schrott: 15 }, 'lager'],
+  ['Baue Sägewerk und Schrottplatz', s => hatGeb('saegewerk') && hatGeb('schrottplatz'), { wasser: 30 }, 'saege'],
+  ['Baue eine Tüftlerstube und beginne zu forschen', s => hatGeb('tueftlerstube') && (s.forscht || Object.keys(s.forschung).length), { schrott: 40 }, 'stube'],
+  ['Baue eine Köhlerei', s => hatGeb('koehlerei'), { kohle: 10 }, 'koehlerei'],
+  ['Erforsche den Dampfroboter und baue ihn', s => s.roboter.length > 0, { kohle: 20, wasser: 30 }, 'robo'],
+  ['Baue einen Pumpenbrunnen', s => hatGeb('brunnen'), { holz: 40 }, 'brunnen'],
+  ['Baue eine Schmiede', s => hatGeb('schmiede'), { kohle: 30 }, 'schmiede'],
+  ['Bringe 4 Bewohner in die Stadt', s => s.leute.length >= 4, { eisen: 10 }, 'vier'],
+  ['Verbessere deinen Roboter zum ersten Mal', s => s.roboter.some(r => roboSumme(r) > 0), { schrott: 40, eisen: 10 }, 'verbessert'],
+  ['Pflastere 5 Straßenfelder', s => Object.values(s.str).filter(q => q.t === 2).length >= 5, { schrott: 40, kohle: 10 }, 'pflaster'],
+  ['Baue das Verwalterbüro', s => hatGeb('verwalterbuero'), { holz: 60, wasser: 40 }, 'verwalter'],
+  ['Erforsche Feinmechanik und baue die Werkstatt', s => hatGeb('werkstatt'), { eisen: 20 }, 'fein'],
+  ['Schließe ein Gebäude mit Förderbändern ans Stadtlager an', s => S.geb.some(b => bandVon(b) && bandVon(b).art === 1), { eisen: 30, zahnrad: 10 }, 'band'],
+  ['Baue das Kesselhaus', s => hatGeb('kesselhaus'), { kohle: 60, wasser: 60 }, 'kessel'],
+  ['Bringe 10 Bewohner in die Stadt', s => s.leute.length >= 10, { eisen: 60 }, 'zehn'],
+  ['Baue einen zweiten Dampfroboter', s => s.roboter.length > 1, { zahnrad: 15, rohr: 15 }, 'robo2'],
+  ['Baue einen Roboter voll aus', s => s.roboter.some(r => roboSumme(r) >= 20), { eisen: 100, zahnrad: 30 }, 'voll']
 ];
+const ZIELE_ALT = ['haus2', 'zwei', 'lager', 'saege', 'brunnen', 'stube', 'schmiede', 'vier', 'fein', 'kessel', 'robo', 'zehn'];

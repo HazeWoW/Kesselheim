@@ -129,3 +129,6 @@ p.txt{color:var(--t2);font-size:15px;margin:4px 0}
 .pz{flex:1;display:grid;padding:5px;border-radius:9px;background:#0f0b08;box-shadow:0 0 0 3px var(--m),inset 0 2px 8px #000}
 .pz button{aspect-ratio:1;padding:0;background:linear-gradient(135deg,#3a3029,#211a15);box-shadow:inset 0 0 0 1px #100b08;overflow:hidden}.pz button.an{background:linear-gradient(135deg,#5a3a20,#2e1c10)}.pz svg{width:100%;height:100%}
 .dreht{animation:dreht 2s linear infinite}@keyframes dreht{to{transform:rotate(360deg)}}
+.stufen{display:flex;gap:4px}.stufen i{width:15px;height:15px;border-radius:50%;background:#120d0a;box-shadow:inset 0 0 0 1.5px var(--md)}.stufen i.an{background:var(--niet);background-size:15px 15px}
+.bild.robo{width:72px;height:74px}.stell button[aria-label*="wichtiger"]{font-size:15px}
+.ici{display:inline-block;width:17px;height:17px;vertical-align:-3px}

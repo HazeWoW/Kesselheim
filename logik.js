@@ -16,7 +16,7 @@ function neuesSpiel() {
   const jetzt = Date.now();
   S = { v: 1, t: jetzt, start: jetzt, nr: 1, lager: {}, reserve: {}, anteil: 50, geb: [], str: {}, leute: [], roboter: [],
     forschung: {}, forscht: null, dampf: 0, hand: CFG.handMax, zuzug: 0, handelIn: CFG.handelStunden, handel: [], angebote: [],
-    ziel: 0, log: [], tag: { d: '', plus: {}, minus: {} }, gesamt: {}, rang: 0 };
+    zielOk: {}, log: [], tag: { d: '', plus: {}, minus: {} }, gesamt: {}, rang: 0 };
   WL.forEach(w => { S.lager[w] = 0; S.reserve[w] = 0; });
   S.lager.holz = 6; S.lager.schrott = 6;
   const h = { id: S.nr++, typ: 'wohnhaus', x: 9, y: 9, stufe: 1, z: 92, lager: {} };
@@ -35,6 +35,12 @@ function ergaenze() {
   if (!S.kessel) S.kessel = { rest: 0, pause: 0 };
   if (!S.fund) { S.fund = []; S.fundIn = CFG.fundStunden; S.ohnePlan = 0; neuerFund(); neuerFund(); }
   if (!S.buch) S.buch = { teile: {}, fertig: [] };
+  if (!S.band) S.band = {};
+  if (!S.verw) S.verw = { an: 1, prio: Object.keys(PRIOS), ziel: { holz: 100, schrott: 100, wasser: 60, kohle: 60, eisen: 50, zahnrad: 20, rohr: 20 }, neben: 2, schicht: '' };
+  if (!S.zielOk) { S.zielOk = {}; ZIELE_ALT.slice(0, S.ziel || 0).forEach(z => S.zielOk[z] = 1); }
+  for (const r of S.roboter) if (!r.teile) { r.teile = { arme: 0, lauf: 0, kessel: 0, panzer: 0 }; r.aufg = r.ware; }
+  if (S.forscht && S.forscht.id === 'roboter') S.forscht.soll = Math.min(S.forscht.soll, CFG.roboWissen);
+  bnetz = null;
   if (!S.puz) S.puz = { stufe: 1, d: '', heute: 0 };
   if (!S.geb.some(b => b.typ === 'altkessel')) {
     const h = haeuser()[0] || { x: 9, y: 9 }, l = [];
@@ -124,27 +130,37 @@ function repKosten(b) {
 const rund = k => { const r = {}; for (const w in k) { const v = Math.ceil(k[w] - 0.05); if (v > 0) r[w] = v; } return r; };
 
 /* ---------- Wege ---------- */
-function feldKosten(x, y) { const s = S.str[k2(x, y)]; return s ? STRASSEN[s.t].weg / zf(s.z) : WEG_WILD; }
-function pfad(ax, ay, bx, by) {
-  const id = ax + ',' + ay + '>' + bx + ',' + by;
-  let e = WEGE.get(id); if (e) return e;
-  const n = GITTER, d = new Float32Array(n * n).fill(1e9), von = new Int16Array(n * n).fill(-1), offen = [[0, ay * n + ax]];
-  const voll = new Set(S.geb.map(b => b.y * n + b.x)), ziel = by * n + bx;
-  d[ay * n + ax] = 0;
-  while (offen.length) {
-    let bi = 0; for (let i = 1; i < offen.length; i++) if (offen[i][0] < offen[bi][0]) bi = i;
-    const [c, u] = offen.splice(bi, 1)[0]; if (u === ziel) break; if (c > d[u]) continue;
-    const ux = u % n, uy = (u / n) | 0;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const x = ux + dx, y = uy + dy; if (!imFeld(x, y)) continue;
-      const v = y * n + x; if (v !== ziel && voll.has(v)) continue;
-      const nd = c + (v === ziel ? 0.5 : feldKosten(x, y)); if (nd < d[v]) { d[v] = nd; von[v] = u; offen.push([nd, v]); }
-    }
+/* Tempo 0 bis 1: 1 wäre das Maximum. Abnutzung bremst. */
+const strTempo = s => CFG[STRASSEN[s.t].tempo] / 100 * zf(s.z);
+const feldTempo = (x, y) => { const s = S.str[k2(x, y)]; return Math.max(CFG.tempoOhne / 100, s ? strTempo(s) : 0); };
+const feldKosten = (x, y) => { const s = S.str[k2(x, y)]; return s ? 1 / Math.max(0.02, strTempo(s)) : 100 / CFG.tempoOhne; };
+/* Alle Wege von einem Feld aus, bis zur nächsten Änderung gemerkt */
+function feldVon(bx, by) {
+  const id = bx + ',' + by; let e = WEGE.get(id); if (e) return e;
+  const n = GITTER, d = new Float64Array(n * n).fill(1e9), von = new Int16Array(n * n).fill(-1), eimer = [[by * n + bx, 0]], voll = new Uint8Array(n * n);
+  for (const b of S.geb) voll[b.y * n + b.x] = 1; const start = by * n + bx, kost = new Float64Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) kost[y * n + x] = !imFeld(x, y) ? -1 : voll[y * n + x] ? 0.5 : feldKosten(x, y);
+  d[start] = 0;
+  const auf = (v, c) => { let i = eimer.length; eimer.push([v, c]); while (i) { const p = (i - 1) >> 1; if (eimer[p][1] <= c) break; eimer[i] = eimer[p]; i = p; } eimer[i] = [v, c]; };
+  const ab = () => { const o = eimer[0], l = eimer.pop(); if (eimer.length) { let i = 0; while (true) { let k = 2 * i + 1; if (k >= eimer.length) break; if (k + 1 < eimer.length && eimer[k + 1][1] < eimer[k][1]) k++; if (eimer[k][1] >= l[1]) break; eimer[i] = eimer[k]; i = k; } eimer[i] = l; } return o; };
+  while (eimer.length) {
+    const [u, c] = ab(); if (c > d[u] || (voll[u] && u !== start)) continue; const ux = u % n, uy = (u / n) | 0;
+    for (let r = 0; r < 4; r++) { const x = ux + (r === 0) - (r === 1), y = uy + (r === 2) - (r === 3); if (x < 0 || y < 0 || x >= n || y >= n) continue; const v = y * n + x; if (kost[v] < 0) continue; const nd = c + kost[v]; if (nd < d[v] - 1e-4) { d[v] = nd; von[v] = u; auf(v, nd); } }
   }
-  const p = []; let u = ziel;
-  if (d[ziel] < 1e9) while (u !== -1) { p.push([u % n, (u / n) | 0]); u = von[u]; } else p.push([bx, by], [ax, ay]);
-  e = { k: d[ziel] < 1e9 ? d[ziel] : 40, p: p.reverse() }; WEGE.set(id, e); return e;
+  e = { d, von }; WEGE.set(id, e); return e;
 }
+function pfad(ax, ay, bx, by) {
+  const id = ax + ',' + ay + '>' + bx + ',' + by; let e = WEGE.get(id); if (e) return e;
+  const n = GITTER, f = feldVon(bx, by), a = ay * n + ax; let u = a; const p = [];
+  if (f.d[a] < 1e9) while (u !== -1) { p.push([u % n, (u / n) | 0]); u = f.von[u]; } else p.push([ax, ay], [bx, by]);
+  e = { k: f.d[a] < 1e9 ? f.d[a] : 40, p }; WEGE.set(id, e); return e;
+}
+/* Beste Stellen am Stadtrand zum Sammeln: dorthin geht es am schnellsten */
+function randStellen() {
+  let e = WEGE.get('rand'); if (e) return e; const l = lagerHaus(), f = feldVon(l.x, l.y), [a, b] = rand(), q = [];
+  for (let i = a; i <= b; i++) for (const [x, y] of [[a, i], [b, i], [i, a], [i, b]]) if (!gebBei(x, y)) q.push([f.d[y * GITTER + x], x, y]);
+  q.sort((x, y) => x[0] - y[0]); const m = q.length ? q[0][0] : 40; e = { k: m, l: q.filter(x => x[0] <= m * 1.15 + 0.5).slice(0, 8) }; if (!e.l.length) e.l = [[40, a, a]]; WEGE.set('rand', e); return e;
+}
+const wegF = k => 1 / (1 + CFG.wegEinfluss / 100 * k);
 /* Ist das Gebäude über Straßen mit dem Tor verbunden? */
 let netz = null;
 function strassenNetz() {
@@ -156,7 +172,7 @@ function strassenNetz() {
   return netz;
 }
 const amNetz = b => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, c]) => strassenNetz().has(k2(b.x + a, b.y + c)));
-function kartenNeu() { WEGE.clear(); netz = null; ereignis('karte'); }
+function kartenNeu() { WEGE.clear(); netz = null; bnetz = null; ereignis('karte'); }
 
 /* ---------- Tagesablauf ---------- */
 function tun(p, h) {
@@ -172,7 +188,7 @@ const arbeitsStd = p => (p.haupt ? p.hauptStd : 0) + p.neben.reduce((s, n) => s 
 function wohlstand(b) { if (!b || !b.lager) return 0; return Math.min(1, WL.filter(w => (b.lager[w] || 0) >= 4).length / 5); }
 function leistung(p, a, h) {
   const l = stufeVon(p.ep[a.j] || 0), std = arbeitsStd(p);
-  let e = (1 + 0.04 * (l - 1)) * (1 + 0.1 * fo('werkzeug')) * (1 + 0.03 * erf('blitz')) * (S.kessel.rest > 0 ? 1 + CFG.kesselBonus / 100 : 1);
+  let e = 1.1 * (1 + 0.04 * (l - 1)) * (1 + 0.1 * fo('werkzeug')) * (1 + 0.03 * erf('blitz')) * (S.kessel.rest > 0 ? 1 + CFG.kesselBonus / 100 : 1);
   e *= Math.max(0.2, 1 - Math.max(0, a.q - CFG.muedeAb) * CFG.muedeProStunde / 100);
   e *= p.en >= 50 ? 1 : 0.4 + 0.6 * p.en / 50;
   if (istNacht(h) && !fo('laternen')) e *= 1 - CFG.nachtAbzug / 100;
@@ -193,10 +209,11 @@ function schritt(t, h) {
   wegAlter += h; if (wegAlter > 1) { wegAlter = 0; WEGE.clear(); }
   S.hand = Math.min(CFG.handMax, S.hand + h * 3600 / CFG.handLaden);
 
+  verwalten(t); bandSchritt(h, v);
   let bauKraft = 0; const instand = []; const lh = lagerHaus();
   for (const p of S.leute) {
     const a = tun(p, std), haus = gebId(p.haus);
-    p.grund = '';
+    p.grund = ''; p.weg = 0;
     if (a.art === 'schlaf') {
       p.en = Math.min(100, p.en + h * 11 * (0.8 + 0.3 * wohlstand(haus)) * (haus ? zf(haus.z) * (1 + 0.04 * (haus.stufe - 1)) : 0.6) * (1 + 0.2 * fo('betten')) * (1 + 0.05 * erf('nachtigall')));
       continue;
@@ -209,13 +226,13 @@ function schritt(t, h) {
       if (!b && !j.wild) { p.grund = hatGeb(j.ort) ? 'Kein freier Platz: ' + GEB[j.ort].name : GEB[j.ort].name + ' fehlt'; continue; }
       if (b) {
         belegt[b.id] = (belegt[b.id] || 0) + 1;
-        const w1 = pfad(b.x, b.y, lh.x, lh.y), w2 = haus ? pfad(haus.x, haus.y, b.x, b.y) : w1;
-        e *= (1 + 0.35 * (b.stufe - 1)) * zf(b.z) / (1 + 0.035 * (w1.k + w2.k * 0.4));
+        const w1 = pfad(b.x, b.y, lh.x, lh.y), w2 = haus ? pfad(haus.x, haus.y, b.x, b.y) : w1, bd = bandLaeuft(b), wk = (bd === 1 ? 0 : bd === 2 ? w1.k / 2 : w1.k) + w2.k * 0.4;
+        e *= (1 + 0.35 * (b.stufe - 1)) * zf(b.z) * wegF(wk); p.weg = 1 - wegF(wk);
         if (b.bau) e *= 0.5;
-        abrieb(w1.p, h * v); abrieb(w2.p, h * v * 0.3);
+        if (bd !== 1) abrieb(w1.p, h * v * (bd ? 0.5 : 1)); abrieb(w2.p, h * v * 0.3);
         b.z = Math.max(0, b.z - 0.45 * h * v);
         if (dampfAn(b)) { S.dampf -= 3 * h; e *= 1.3; }
-      } else e *= j.wild;
+      } else { const q = randStellen(), f = wegF(q.k); e *= j.wild * 1.3 * f; p.weg = 1 - f; abrieb(pfad(q.l[0][1], q.l[0][2], lh.x, lh.y).p, h * v * 0.5); }
     }
     p.ort = b ? b.id : 0;
     let m = e * j.rate * h * CFG.tempo * (a.j === 'sammler' ? 1 + 0.05 * erf('maulwurf') : a.j === 'wasser' ? 1 + 0.1 * erf('glocke') : a.j === 'tueftler' ? 1 + 0.05 * erf('himmel') : 1), lernt = true;
@@ -254,12 +271,13 @@ function schritt(t, h) {
     if (b.rep) b.mf = flicke(b, 20 * h) || !b.rep ? 0 : 1;
   }
   for (const k in S.str) { const s = S.str[k]; s.z = Math.max(0, s.z - 0.05 * h * v); }
+  for (const r of S.roboter) if (r.aufg === 'rep') { roboEnergie(r, h) ? instand.push([r, 6 * h * (1 + 0.4 * r.teile.arme) * (1 + 0.13 * r.teile.lauf) * zf(r.z) * CFG.tempo]) : 0; roboZehrt(r, h, v); }
 
   /* Instandhalter: immer das Schlimmste zuerst */
   for (const [p, m] of instand) {
-    const l = S.geb.filter(b => b.stufe > 0 && b.z < 90).map(b => [b.z, b]).concat(Object.values(S.str).filter(s => s.z < 80).map(s => [s.z + 10, s])).sort((a, b) => a[0] - b[0]);
+    const l = S.geb.filter(b => b.stufe > 0 && b.z < 90).map(b => [b.z, b]).concat(Object.values(S.str).filter(s => s.z < 80).map(s => [s.z + 10, s]), Object.values(S.band).filter(s => s.z < 85).map(s => [s.z, s]), S.roboter.filter(r => r.z < 80).map(r => [r.z, r])).sort((a, b) => a[0] - b[0]);
     let ok = false;
-    for (const [, o] of l.slice(0, 6)) if (o.typ ? flicke(o, m) : flickeStr(o, m * 3)) { ok = true; break; }
+    for (const [, o] of l.slice(0, 6)) if (o.typ ? flicke(o, m) : o.teile ? flickeRoboT(o, m) : o.t ? flickeStr(o, m * 3) : flickeBand(o, m * 3)) { ok = true; break; }
     if (!ok) p.grund = l.length ? 'Material zum Reparieren fehlt' : 'Alles in Schuss';
   }
 
@@ -270,9 +288,10 @@ function schritt(t, h) {
     if (f > 0) { nimm('kohle', f * 4); nimm('wasser', f * 6); S.dampf += f * 30; }
   }
   for (const r of S.roboter) {
-    r.an = S.dampf >= 4 * h; if (!r.an) continue;
-    S.dampf -= 4 * h; r.z = Math.max(0, r.z - 0.35 * h * v);
-    rein(r.ware, 8 * h * zf(r.z) * CFG.tempo);
+    if (r.aufg === 'rep') continue;
+    if (S.lager[r.aufg] >= platz() - 0.01) { r.an = true; r.voll = 1; continue; } r.voll = 0;
+    if (!roboEnergie(r, h)) continue;
+    roboZehrt(r, h, v); rein(r.aufg, roboProH(r) * h);
   }
   S.dampf = klemm(S.dampf, 0, dampfMax());
 
@@ -281,11 +300,12 @@ function schritt(t, h) {
   else { S.zuzug += h; if (S.zuzug >= zuzugDauer()) { if (freiesHaus()) ankunft(); else S.zuzug = zuzugDauer(); } }
 
   S.handelIn -= h; if (S.handelIn <= 0) { S.handelIn = CFG.handelStunden; handeln(); }
-  if (S.ziel < ZIELE.length && ZIELE[S.ziel][1](S)) {
-    const z = ZIELE[S.ziel++]; for (const w in z[2]) rein(w, z[2][w]);
+  const zj = zielJetzt(); if (zj && zj[1](S)) {
+    const z = zj; S.zielOk[z[3]] = 1; for (const w in z[2]) rein(w, z[2][w]);
     melde('Ziel erreicht! ' + kText(z[2]) + ' erhalten.', 'gut'); notiz('Ziel erreicht: ' + z[0] + '.');
   }
 }
+const zielJetzt = () => ZIELE.find(z => !S.zielOk[z[3]]);
 const kText = k => Object.keys(k).map(w => k[w] + ' ' + WAREN[w].name).join(', ');
 const frei = w => Math.max(0, S.lager[w] - S.reserve[w]);
 function nimm(w, m) { S.lager[w] = Math.max(0, S.lager[w] - m); buche(w, -m); }
@@ -406,7 +426,7 @@ function tausche(id) {
 /* ---------- Aktionen (geben bei Problemen einen Text zurück) ---------- */
 const fehlText = k => 'Es fehlt: ' + fehlt(k).map(w => Math.ceil(k[w] - S.lager[w]) + ' ' + WAREN[w].name).join(', ');
 const baustellenVoll = () => S.geb.filter(b => b.bau).length >= CFG.baustellen;
-function bauFrei(x, y) { if (!imFeld(x, y)) return 'Außerhalb der Stadtgrenze'; if (gebBei(x, y)) return 'Hier steht schon etwas'; if (S.str[k2(x, y)]) return 'Hier ist eine Straße'; }
+function bauFrei(x, y) { if (!imFeld(x, y)) return 'Außerhalb der Stadtgrenze'; if (gebBei(x, y)) return 'Hier steht schon etwas'; if (S.str[k2(x, y)]) return 'Hier ist eine Straße'; if (S.band && S.band[k2(x, y)]) return 'Hier läuft ein Förderband'; }
 function baue(typ, x, y) {
   const g = GEB[typ]; let f = bauFrei(x, y); if (f) return f;
   if (g.forschung && !fo(g.forschung)) return 'Erst erforschen: ' + FORSCHUNG[g.forschung].name;
@@ -416,7 +436,7 @@ function baue(typ, x, y) {
   const d = dauer(typ, 1); S.geb.push({ id: S.nr++, typ, x, y, stufe: 0, z: 100, bau: { rest: d, ges: d } }); kartenNeu();
 }
 function ausbauen(b) {
-  if (GEB[b.typ].masch) return 'Diese Maschine hat nur eine Stufe';
+  if (GEB[b.typ].masch) return 'Diese Maschine hat nur eine Stufe'; if (GEB[b.typ].fest) return 'Dieses Gebäude hat nur eine Stufe';
   if (b.bau) return 'Hier wird schon gebaut'; if (b.stufe >= MAXSTUFE) return 'Höchste Stufe erreicht';
   if (baustellenVoll()) return 'Schon ' + CFG.baustellen + ' Baustellen offen';
   const k = kosten(b.typ, b.stufe + 1); if (!zahle(k)) return fehlText(k);
@@ -448,7 +468,7 @@ function abreissen(b) {
   const k = kosten(b.typ, 1); for (const w in k) rein(w, k[w] * (b.stufe ? CFG.abriss / 100 : 0.9));
   S.geb = S.geb.filter(o => o !== b); kartenNeu();
 }
-const wissenSoll = id => { const f = FORSCHUNG[id]; return Math.round(f.wissen * Math.pow(1.8, fo(id))); };
+const wissenSoll = id => { if (id === 'roboter') return CFG.roboWissen; const f = FORSCHUNG[id]; return Math.round(f.wissen * Math.pow(1.8, fo(id))); };
 const forschKosten = id => mal(FORSCHUNG[id].kosten, CFG.kosten * Math.pow(1.8, fo(id)));
 function starteForschung(id) {
   const f = FORSCHUNG[id]; if (S.forscht) return 'Es wird schon geforscht';
@@ -463,15 +483,111 @@ function handgriff(w, n) {
   if (voll) S.hand--; rein(w, voll ? CFG.handMenge : CFG.handLeer);
 }
 function mithelfen(b) { if (S.hand < 1) return 'Keine Handgriffe übrig'; if (!b.bau) return; S.hand--; b.bau.rest -= 1 / 60; if (b.bau.rest <= 0) fertig(b); }
+/* ---------- Dampfroboter ---------- */
+const roboMax = () => CFG.roboterMax + fo('roboter2');
+const roboSumme = r => Object.values(r.teile).reduce((a, b) => a + b, 0);
+const saeubern = k => { for (const w in k) if (!(k[w] > 0)) delete k[w]; return k; };
+const roboKosten = () => mal(ROBOTER_KOSTEN(S.roboter.length), CFG.kosten);
+const teilKosten = (r, t) => mal(saeubern(ROBOTEILE[t].kosten(r.teile[t] + 1)), CFG.kosten);
 function baueRoboter() {
-  if (!fo('roboter')) return 'Erst erforschen: Dampfroboter'; if (!hatGeb('werkstatt')) return 'Dafür brauchst du eine Werkstatt';
-  if (S.roboter.length >= CFG.roboterMax) return 'Mehr Roboter gehen noch nicht';
-  const k = mal(ROBOTER_KOSTEN, CFG.kosten); if (!zahle(k)) return fehlText(k);
-  S.roboter.push({ id: S.nr++, name: 'Blechkamerad ' + (S.roboter.length + 1), ware: 'schrott', z: 100 });
-  notiz('Der erste Dampfroboter stampft los.'); melde('Dein Dampfroboter stampft los!', 'gut');
+  if (!fo('roboter')) return 'Erst erforschen: Dampfroboter';
+  if (S.roboter.length >= roboMax()) return 'Mehr Roboter gehen erst mit der Forschung „Roboterwerk“';
+  const k = roboKosten(); if (!zahle(k)) return fehlText(k); const n = S.roboter.length + 1;
+  S.roboter.push({ id: S.nr++, name: 'Blechkamerad ' + n, aufg: 'schrott', z: 100, an: true, teile: { arme: 0, lauf: 0, kessel: 0, panzer: 0 } });
+  notiz((n === 1 ? 'Der erste Dampfroboter' : 'Blechkamerad ' + n) + ' stampft los.'); melde('Dein Dampfroboter stampft los!', 'gut');
 }
-const roboRep = r => rund({ zahnrad: 6 * (100 - r.z) / 100, eisen: 10 * (100 - r.z) / 100 });
+function verbessere(r, t) { if (r.teile[t] >= 5) return 'Höchste Stufe erreicht'; const k = teilKosten(r, t); if (!zahle(k)) return fehlText(k); r.teile[t]++; notiz(r.name + ': ' + ROBOTEILE[t].name + ' auf Stufe ' + r.teile[t] + '.'); }
+const roboOrt = r => { const t = { holz: 'saegewerk', schrott: 'schrottplatz', wasser: 'brunnen' }[r.aufg]; return S.geb.find(b => b.typ === t && b.stufe > 0); };
+function roboProH(r) {
+  const l = lagerHaus(), b = roboOrt(r), k = b ? pfad(b.x, b.y, l.x, l.y).k : randStellen().k;
+  return CFG.roboLeistung * (1 + 0.4 * r.teile.arme) * (1 + 0.134 * r.teile.lauf) * (1.25 * wegF(k * (1 - 0.12 * r.teile.lauf))) * zf(r.z) * CFG.tempo;
+}
+/* Erst Dampf vom Kesselhaus, sonst eigener kleiner Kessel */
+function roboEnergie(r, h) {
+  const f = h * (1 - 0.13 * r.teile.kessel), d = CFG.roboDampf * f, ko = CFG.roboKohle * f, wa = CFG.roboWasser * f;
+  if (hatGeb('kesselhaus') && S.dampf > d + 5) { S.dampf -= d; r.quelle = 'dampf'; r.an = true; return true; }
+  if (frei('kohle') >= ko && frei('wasser') >= wa) { nimm('kohle', ko); nimm('wasser', wa); r.quelle = 'kessel'; r.an = true; return true; }
+  r.an = false; return false;
+}
+function roboZehrt(r, h, v) { if (r.an) r.z = Math.max(0, r.z - 0.4 * h * v * (1 - 0.14 * r.teile.panzer) * CFG.roboAbnutzung / 100); }
+const roboRepRoh = r => roboSumme(r) ? { schrott: 25, eisen: 5 } : { schrott: 30 };
+const roboRep = r => { const k = roboRepRoh(r), q = {}; for (const w in k) q[w] = k[w] * CFG.kosten * (100 - r.z) / 100; return rund(q); };
 function flickeRobo(r) { const k = roboRep(r); if (!zahle(k)) return fehlText(k); r.z = 100; }
+function flickeRoboT(r, pkt) { const p = Math.min(pkt, 100 - r.z), k = roboRepRoh(r), f = CFG.kosten * p / 100; for (const w in k) if (S.lager[w] < k[w] * f) return false; for (const w in k) nimm(w, k[w] * f); r.z += p; return p > 0; }
+
+/* ---------- Förderbänder ---------- */
+let bnetz = null;
+const RICHT = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const bandGeb = b => b.stufe > 0 && b.typ !== 'stadtlager' && ['saegewerk', 'schrottplatz', 'brunnen', 'koehlerei', 'schmiede', 'werkstatt'].includes(b.typ);
+function bandNetz() {
+  if (bnetz) return bnetz; bnetz = { geb: new Map(), netze: [], genutzt: 0 }; const da = new Set(), pos = new Map(S.geb.map(b => [k2(b.x, b.y), b]));
+  for (const k0 in S.band) {
+    if (da.has(k0)) continue; const n = { felder: [k0], geb: new Map() }; da.add(k0);
+    for (let i = 0; i < n.felder.length; i++) { const [x, y] = n.felder[i].split(',').map(Number); for (const [dx, dy] of RICHT) { const k = k2(x + dx, y + dy), b = pos.get(k); if (S.band[k] && !da.has(k)) { da.add(k); n.felder.push(k); } if (b && (bandGeb(b) || (b.typ === 'stadtlager' && b.stufe > 0))) { if (!n.geb.has(b)) n.geb.set(b, []); n.geb.get(b).push(n.felder[i]); } } }
+    bnetz.netze.push(n); const lager = [...n.geb.keys()].filter(b => b.typ === 'stadtlager'), betr = [...n.geb.keys()].filter(b => b.typ !== 'stadtlager');
+    for (const b of betr) {
+      const ziele = lager.length ? lager : betr.filter(o => o !== b); if (!ziele.length) continue;
+      const von = new Map(n.geb.get(b).map(k => [k, null])), q = [...von.keys()]; let ende = null, ziel = null;
+      for (let i = 0; i < q.length && !ende; i++) { ziel = ziele.find(z => n.geb.get(z).includes(q[i])); if (ziel) { ende = q[i]; break; } const [x, y] = q[i].split(',').map(Number); for (const [dx, dy] of RICHT) { const k = k2(x + dx, y + dy); if (S.band[k] && !von.has(k)) { von.set(k, q[i]); q.push(k); } } }
+      if (!ende) continue; const p = []; for (let k = ende; k; k = von.get(k)) p.unshift(k.split(',').map(Number)); if (!bnetz.geb.has(b.id) || bnetz.geb.get(b.id).art > (lager.length ? 1 : 2)) bnetz.geb.set(b.id, { art: lager.length ? 1 : 2, netz: n, p, ziel }); n.nutzt = 1;
+    }
+  }
+  bnetz.genutzt = bnetz.netze.filter(n => n.nutzt).reduce((a, n) => a + n.felder.length, 0); return bnetz;
+}
+const bandVon = b => bandNetz().geb.get(b.id);
+function bandSchritt(h, v) {
+  const n = bandNetz(); if (!n.genutzt) { S.bandAn = 0; return; } const d = n.genutzt * CFG.bandDampf * h;
+  const ko = n.genutzt * CFG.bandKohle * h; S.bandAn = 0;
+  if (hatGeb('kesselhaus') && S.dampf >= d) { S.dampf -= d; S.bandAn = 1; } else if (frei('kohle') >= ko) { nimm('kohle', ko); S.bandAn = 1; }
+  for (const q of n.netze) { q.ganz = true; for (const k of q.felder) { const s = S.band[k]; if (S.bandAn && q.nutzt) s.z = Math.max(0, s.z - 0.12 * h * v * CFG.bandAbnutzung / 100); if (s.z < 15) q.ganz = false; } }
+}
+const bandLaeuft = b => { if (!S.bandAn) return 0; const e = bandVon(b); return e && e.netz.ganz !== false ? e.art : 0; };
+const bandKosten = () => mal(BAND_KOSTEN, CFG.kosten);
+function verlegeBand(x, y) {
+  if (!fo('band')) return 'Erst erforschen: Förderbänder'; if (!imFeld(x, y)) return 'Außerhalb der Stadtgrenze'; if (gebBei(x, y)) return 'Hier steht ein Gebäude'; if (S.band[k2(x, y)]) return 'Hier läuft schon ein Band';
+  const vor = new Set([...bandNetz().geb].filter(e => e[1].art === 1).map(e => e[0])), k = bandKosten(); if (!zahle(k)) return fehlText(k); S.band[k2(x, y)] = { z: 100 }; kartenNeu();
+  for (const [id, e] of bandNetz().geb) if (e.art === 1 && !vor.has(id)) melde(GEB[gebId(id).typ].name + ' ist ans Stadtlager angeschlossen.', 'gut');
+}
+function entferneBand(x, y) { const k = k2(x, y); if (!S.band[k]) return 'Hier ist kein Förderband'; delete S.band[k]; for (const w in BAND_KOSTEN) rein(w, BAND_KOSTEN[w] * CFG.kosten * CFG.abriss / 100); kartenNeu(); }
+function flickeBand(s, pkt) { const p = Math.min(pkt, 100 - s.z), f = 0.4 * CFG.kosten * p / 100; for (const w in BAND_KOSTEN) if (S.lager[w] < BAND_KOSTEN[w] * f) return false; for (const w in BAND_KOSTEN) nimm(w, BAND_KOSTEN[w] * f); s.z += p; return p > 0; }
+
+/* ---------- Stadtverwalter ---------- */
+const verwalterDa = () => S.geb.some(b => b.typ === 'verwalterbuero' && b.stufe > 0 && b.z > 15);
+const verwalterAn = () => !!(S.verw.an && verwalterDa());
+const schichtJetzt = t => { const h = stunde(t); return h >= 6 && h < 14 ? 'frueh' : h >= 14 && h < 22 ? 'spaet' : 'nacht'; };
+function verwalten(t) {
+  if (!verwalterAn()) return; const s = schichtJetzt(t), id = new Date(t - 6 * 3600e3).toDateString() + s;
+  if (S.verw.schicht !== id) { S.verw.schicht = id; einteilen(S.leute.filter(p => !p.fest && p.schicht === s), t); }
+  const neu = S.leute.filter(p => !p.fest && !p.haupt); if (neu.length) { for (const p of neu) { const z = { frueh: 0, spaet: 0, nacht: 0.5 }; S.leute.forEach(q => { if (q !== p && q.haupt) z[q.schicht]++; }); p.schicht = Object.keys(z).sort((a, b) => z[a] - z[b])[0]; einteilen([p], t); } }
+}
+/* Bedarf je Beruf: 0 = nichts zu tun, 1 = dringend */
+function bedarf() {
+  const v = S.verw, pl = platz(), l = {}, fehlend = w => klemm(1 - S.lager[w] / Math.max(1, Math.min(v.ziel[w] || 1, pl * 0.95)), 0, 1), g = p => 1.1 - v.prio.indexOf(p) * 0.12, da = k => Object.keys(k).every(w => frei(w) > 3);
+  for (const [j, w] of [['holz', 'holz'], ['sammler', 'schrott'], ['wasser', 'wasser']]) l[j] = g('rohstoffe') * Math.max(0.04, fehlend(w));
+  if (hatGeb('koehlerei')) l.koehler = g('kohle') * fehlend('kohle') * (da(BERUFE.koehler.braucht) ? 1 : 0.1);
+  if (hatGeb('schmiede')) l.schmied = g('eisen') * fehlend('eisen') * (da(BERUFE.schmied.braucht) ? 1 : 0.1);
+  if (hatGeb('werkstatt')) l.mechaniker = g('teile') * Math.max(fehlend('zahnrad'), fehlend('rohr')) * (frei('eisen') > 3 ? 1 : 0.1);
+  if (hatGeb('kesselhaus')) l.heizer = g('dampf') * klemm(1 - S.dampf / (dampfMax() * 0.8), 0, 1) * (frei('kohle') > 3 ? 1 : 0.1);
+  if (hatGeb('tueftlerstube') && S.forscht) l.tueftler = g('forschung') * 0.7;
+  if (S.geb.some(b => b.bau)) l.baumeister = g('bauen') * 0.55;
+  const alle = S.geb.filter(b => b.stufe > 0 && !GEB[b.typ].sonder).concat(Object.values(S.str)), alt = alle.reduce((a, b) => a + klemm((92 - b.z) / 50, 0, 1), 0) / (alle.length || 1); l.instand = g('reparieren') * klemm(alt * 1.6, 0, 1); return l;
+}
+function einteilen(wer, t) {
+  if (!wer.length) return 0; const b = bedarf(), zahl = {}, frisch = new Set(wer); let n = 0;
+  for (const w of S.geb) if (w.typ === 'werkstatt') w.teil = S.lager.zahnrad / (S.verw.ziel.zahnrad || 1) <= S.lager.rohr / (S.verw.ziel.rohr || 1) ? 'zahnrad' : 'rohr';
+  const zaehl = p => { if (p.haupt) zahl[p.haupt] = (zahl[p.haupt] || 0) + 1; p.neben.forEach(q => { if (q.j) zahl[q.j] = (zahl[q.j] || 0) + q.std / 10; }); };
+  S.leute.forEach(p => { if (!frisch.has(p)) zaehl(p); });
+  const voll = (j, p) => { const o = BERUFE[j].ort; if (!o || BERUFE[j].wild) return false; const pl = S.geb.filter(g => g.typ === o && g.stufe > 0).reduce((a, g) => a + plaetze(g), 0); return S.leute.filter(q => q !== p && !(frisch.has(q) && !q.neu_) && q.haupt === j && q.schicht === p.schicht).length >= pl; };
+  const beste = (p, ohne, bleib) => { let m = null, mw = -1; for (const j in b) { if (ohne.includes(j) || voll(j, p) || (j === 'baumeister' && (zahl[j] || 0) >= 2) || (j === 'instand' && (zahl[j] || 0) >= Math.ceil(S.leute.length / 4))) continue; const w = b[j] / (1 + (zahl[j] || 0) * (BERUFE[j].wild ? 0.7 : 1)) * (1 + 0.03 * stufeVon(p.ep[j] || 0)) * (bleib && p.haupt === j ? 1.6 : 1); if (w > mw) { mw = w; m = j; } } return m; };
+  /* Wer am meisten kann, wird zuerst eingeteilt */
+  for (const p of wer.slice().sort((x, y) => Math.max(0, ...Object.values(y.ep)) - Math.max(0, ...Object.values(x.ep)))) {
+    const darf = !p.haupt || !p.seit || t - p.seit >= CFG.umschulen * 3600e3 * 0.98, j = darf ? beste(p, [], true) || 'holz' : p.haupt;
+    if (j !== p.haupt) { notiz('Der Verwalter macht ' + p.name + ' zum ' + BERUFE[j].name + '.'); p.haupt = j; p.seit = t; n++; } p.neu_ = 1; zahl[j] = (zahl[j] || 0) + 1;
+    const s = Math.min(S.verw.neben, CFG.nebenMax), teile = s > 3 ? [Math.ceil(s / 2), Math.floor(s / 2)] : s ? [s] : []; p.neben = [];
+    for (const std of teile) { const k = beste(p, [j, ...p.neben.map(q => q.j)], false); if (k) { p.neben.push({ j: k, std }); zahl[k] = (zahl[k] || 0) + std / 10; } }
+  }
+  wer.forEach(p => delete p.neu_); return n;
+}
 function flickeAlleStr() {
   let n = 0, voll = 0; for (const s of Object.values(S.str).sort((a, b) => a.z - b.z)) if (s.z < 95) { flickeStr(s, 100) ? n++ : voll++; }
   WEGE.clear(); ereignis('karte'); return voll ? (n ? n + ' Felder repariert, für den Rest fehlt Material' : 'Material zum Reparieren fehlt') : n ? '' : 'Alle Straßen sind in Schuss';
@@ -490,7 +606,10 @@ function hinweise() {
   const k = S.geb.filter(b => b.stufe > 0 && b.z < 50); if (k.length) l.push(['schlecht', k.length + (k.length > 1 ? ' Gebäude sind' : ' Gebäude ist') + ' stark abgenutzt', 'stadt']);
   const s = Object.values(S.str).filter(x => x.z < 50).length; if (s) l.push(['schlecht', s + ' Straßenfelder sind stark abgenutzt', 'stadt']);
   const m = S.leute.filter(p => p.en < 15); if (m.length) l.push(['warn', 'Übermüdet: ' + m.slice(0, 3).map(p => p.name.split(' ')[0]).join(', '), 'leute']);
-  if (S.roboter.some(r => r.an === false)) l.push(['schlecht', 'Dampf fehlt: Der Roboter steht still', 'lager']);
+  if (S.roboter.some(r => r.an === false)) l.push(['schlecht', 'Roboter steht still: Kohle oder Wasser fehlt', 'leute']);
+  const kr = S.roboter.filter(r => r.z < 40); if (kr.length) l.push(['schlecht', kr[0].name + ' ist stark abgenutzt', 'leute']);
+  if (bandNetz().genutzt) { if (!S.bandAn) l.push(['schlecht', 'Förderbänder stehen still: Dampf oder Kohle fehlt', 'lager']); else if (bandNetz().netze.some(n => n.nutzt && n.ganz === false)) l.push(['schlecht', 'Ein Förderband ist gerissen', 'stadt']); }
+  if (verwalterDa() === false && hatGeb('verwalterbuero')) l.push(['schlecht', 'Das Verwalterbüro ist kaputt, niemand teilt ein', 'stadt']);
   return l;
 }
 
